@@ -9,7 +9,7 @@
     "Suspicious Communication",
     "Unknown / Needs Review"
   ],
-  "trained_at": "2026-11-18T21:37:08.152306",
+  "trained_at": "2026-11-21T10:45:08.715482",
   "sample_count": 183,
   "real_sample_count": 183,
   "synthetic_sample_count": 0,
@@ -19,11 +19,11 @@
   "macro_precision": 0.6879,
   "macro_recall": 0.7242,
   "macro_f1": 0.6835,
-  "previous_accuracy": 0.75,
-  "previous_macro_f1": 0.719,
-  "accuracy_delta": -0.0203,
-  "macro_f1_delta": -0.0355,
-  "warning": "Model NOT replaced: new accuracy (0.730) is worse than previous (0.750). Existing model preserved.",
+  "previous_accuracy": 0.7297,
+  "previous_macro_f1": 0.6835,
+  "accuracy_delta": 0.0,
+  "macro_f1_delta": 0.0,
+  "warning": null,
   "class_distribution": {
     "Phishing": 33,
     "Suspicious Communication": 46,
@@ -35,5 +35,5 @@
   },
   "trigger_reason": "auto",
   "auto_retrain_enabled": true,
-  "model_replaced": false
+  "model_replaced": true
 }

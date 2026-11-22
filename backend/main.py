@@ -52,6 +52,15 @@ app = FastAPI(title="Rakshak AI - Hybrid ML Backend")
 @app.on_event("startup")
 def validate_startup_crypto_config() -> None:
     validate_crypto_config()
+    init_db()
+    bootstrap_privileged_accounts_from_env()
+
+
+def bootstrap_privileged_accounts_from_env() -> None:
+    """Create configured privileged accounts once; incomplete configurations are skipped."""
+    from bootstrap_privileged_account import bootstrap_privileged_accounts_from_env as bootstrap_accounts
+
+    bootstrap_accounts()
 
 # Security middleware — order matters: rate limit first, then headers
 app.add_middleware(RateLimitMiddleware)

@@ -43,6 +43,24 @@ def create_account(role: str, email: str, full_name: str, password: str) -> bool
     return True
 
 
+def bootstrap_privileged_accounts_from_env() -> None:
+    """Create the admin and CERT accounts when their complete env configs are present."""
+    account_configs = (
+        ("admin", "RAKSHAK_BOOTSTRAP_ADMIN_EMAIL", "RAKSHAK_BOOTSTRAP_ADMIN_NAME", "RAKSHAK_BOOTSTRAP_ADMIN_PASSWORD"),
+        ("cert", "RAKSHAK_BOOTSTRAP_CERT_EMAIL", "RAKSHAK_BOOTSTRAP_CERT_NAME", "RAKSHAK_BOOTSTRAP_CERT_PASSWORD"),
+    )
+
+    for role, email_env, name_env, password_env in account_configs:
+        email = os.getenv(email_env)
+        full_name = os.getenv(name_env)
+        password = os.getenv(password_env)
+
+        if not email or not email.strip() or not full_name or not full_name.strip() or not password or not password.strip():
+            continue
+
+        create_account(role, email, full_name, password)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Create an Admin or CERT account once.")
     parser.add_argument("--role", choices=("admin", "cert"), required=True)
