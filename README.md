@@ -12,6 +12,8 @@ The platform combines three role-specific React portals with a FastAPI API, Fire
 
 Live deployments: [rakshakai.online](https://www.rakshakai.online) · [admin.rakshakai.online](https://admin.rakshakai.online)
 
+Research paper: [Zenodo publication](https://zenodo.org/records/24224537?token=eyJhbGciOiJIUzUxMiJ9.eyJpZCI6IjQ3OWE3YTYyLWI4NTktNDkzZi04MTgyLTY0YTRmMjI0NDU2OSIsImRhdGEiOnt9LCJyYW5kb20iOiJiODg1YTA0YzE2ZmY2ZjBlYjc0MTc4NTRjMzZjOTEyOSJ9.kw_gWvVd8vIM0ZUCDgTi9ElXr0YMd6WrIVFH9vRWSnLGtJtarb236m-YZEurDn8Z56uUzxVcaZByythAnjoJbA)
+
 ## System architecture
 
 ```mermaid
@@ -165,6 +167,10 @@ The CI gatekeeper runs the 246-test backend suite, builds all three frontends th
 ## Contributing
 
 Keep changes scoped, add focused tests for behavior changes, and run the backend test suite before opening a pull request. Security-sensitive changes should include the threat model, affected trust boundary, and validation strategy in the pull request description.
+
+## Research & Citation
+
+Rakshak AI: A Zero-Trust, Containerized Hybrid Machine Learning Framework for Low-Latency Cyber Threat Triage in Defense Environments. [Published on Zenodo](https://zenodo.org/records/24224537?token=eyJhbGciOiJIUzUxMiJ9.eyJpZCI6IjQ3OWE3YTYyLWI4NTktNDkzZi04MTgyLTY0YTRmMjI0NDU2OSIsImRhdGEiOnt9LCJyYW5kb20iOiJiODg1YTA0YzE2ZmY2ZjBlYjc0MTc4NTRjMzZjOTEyOSJ9.kw_gWvVd8vIM0ZUCDgTi9ElXr0YMd6WrIVFH9vRWSnLGtJtarb236m-YZEurDn8Z56uUzxVcaZByythAnjoJbA).
 
 ## License and ownership
 
