@@ -22,12 +22,12 @@ graph TD
     A[admin-frontend<br/>Operations portal]
     C[cert-frontend<br/>CERT portal]
     N[Nginx Alpine<br/>Reverse proxy and static assets]
-    API[FastAPI backend<br/>python:3.11-slim<br/>non-root appuser (UID/GID 10001)]
+    API[FastAPI backend<br/>python:3.11-slim<br/>non-root appuser]
     AUTH[Security and auth layer<br/>Firebase Admin JWT verification<br/>html.escape XSS sanitization<br/>Deny-by-default upload allowlist<br/>SHA-256 evidence hashing<br/>AES-256 encryption]
     ML[Hybrid ML risk scoring engine<br/>Rules + TF-IDF + classifier<br/>IOC extraction and campaign signals]
     DB[(Persistent storage<br/>SQLite-only)]
     EV[(Evidence volume)]
-    CI[GitHub Actions CI/CD gatekeeper<br/>259 Pytest tests<br/>Matrix frontend builds<br/>Docker Buildx verification]
+    CI[GitHub Actions CI/CD gatekeeper<br/>271 Pytest tests<br/>Matrix frontend builds<br/>Docker Buildx verification]
 
     U --> N
     A --> N
