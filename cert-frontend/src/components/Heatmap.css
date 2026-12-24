@@ -7,7 +7,7 @@
 .heatmap-title {
   font-size: 0.95rem;
   font-weight: 700;
-  color: #94a3b8;
+  color: #475569;
   margin-bottom: 12px;
   text-transform: uppercase;
   letter-spacing: 1px;
@@ -19,9 +19,8 @@
   overflow-x: auto;
   overflow-y: visible;
   padding-bottom: 6px;
-  /* Custom scrollbar — subtle dark style */
   scrollbar-width: thin;
-  scrollbar-color: #334155 transparent;
+  scrollbar-color: #CBD5E1 transparent;
 }
 
 .heatmap-scroll::-webkit-scrollbar {
@@ -33,7 +32,7 @@
 }
 
 .heatmap-scroll::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #CBD5E1;
   border-radius: 999px;
 }
 
@@ -92,9 +91,9 @@
 
 .hm-data {
   cursor: default;
-  color: rgba(255, 255, 255, 0.85);
+  color: #334155;
   font-weight: 700;
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(15, 23, 42, 0.04);
 }
 
 .hm-data:hover {
@@ -116,7 +115,7 @@
 }
 
 .hm-low {
-  color: #38bdf8;
+  color: #0F766E;
 }
 
 .hm-high {
@@ -132,16 +131,16 @@
 }
 
 .hm-tooltip {
-  background: #0f172a;
-  border: 1px solid #334155;
-  color: #e2e8f0;
+  background: #FFFFFF;
+  border: 1px solid #DCE3EC;
+  color: #0F172A;
   padding: 6px 10px;
   border-radius: 8px;
   font-size: 0.8rem;
   pointer-events: none;
   z-index: 9999;
   white-space: nowrap;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+  box-shadow: 0 4px 16px rgba(15,23,42,0.12);
 }
 
 .heatmap-empty {
@@ -149,6 +148,6 @@
   text-align: center;
   color: #64748b;
   font-size: 0.9rem;
-  border: 1px dashed #1e293b;
+  border: 1px dashed #CBD5E1;
   border-radius: 12px;
 }

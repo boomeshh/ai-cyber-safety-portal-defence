@@ -30,18 +30,17 @@ export default function Heatmap({ title, x_labels = [], y_labels = [], values = 
 
   function cellColor(val) {
     const t = intensity(val);
-    if (t === 0) return 'rgba(15,23,42,0.6)';
-    // Blue → Amber → Red gradient
+    if (t === 0) return '#EEF2F7';
     if (t < 0.33) {
       const a = t / 0.33;
-      return `rgba(56,189,248,${0.15 + a * 0.45})`;
+      return `rgba(15,118,110,${0.10 + a * 0.18})`;
     }
     if (t < 0.66) {
       const a = (t - 0.33) / 0.33;
-      return `rgba(245,158,11,${0.3 + a * 0.4})`;
+      return `rgba(217,119,6,${0.12 + a * 0.18})`;
     }
     const a = (t - 0.66) / 0.34;
-    return `rgba(220,38,38,${0.5 + a * 0.5})`;
+    return `rgba(220,38,38,${0.16 + a * 0.24})`;
   }
 
   return (

@@ -86,6 +86,9 @@ export default function App() {
   const [exporting, setExporting] = useState(false);
   const [training, setTraining] = useState(false);
   const [trainResult, setTrainResult] = useState(null);
+  const [intakeFile, setIntakeFile] = useState(null);
+  const [intakeResult, setIntakeResult] = useState('');
+  const [intakeUploading, setIntakeUploading] = useState(false);
 
   // Mobile-only collapsible intelligence panels (desktop ignores these)
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches);
@@ -134,6 +137,28 @@ export default function App() {
       alert(err.message);
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleNcrpIntake = async () => {
+    if (!intakeFile) return;
+    setIntakeUploading(true); setIntakeResult('');
+    try {
+      const form = new FormData();
+      form.append('file', intakeFile);
+      const res = await fetch(`${API}/cyber-patrolling/intake`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: form,
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.detail || 'NCRP intake failed');
+      setIntakeResult(`Accepted ${d.accepted_rows} row(s); rejected ${d.rejected_rows}.`);
+      await loadData();
+    } catch (err) {
+      setIntakeResult(err.message);
+    } finally {
+      setIntakeUploading(false);
     }
   };
 
@@ -261,6 +286,23 @@ export default function App() {
               </button>
             </div>
           </div>
+        </div>
+
+        {/* ── Cyber Patrolling Intake ── */}
+        <div className="panel" style={{ marginBottom: 24 }}>
+          <div className="panel-header"><h2>Cyber Patrolling NCRP Intake</h2></div>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              type="file"
+              accept=".csv,.xlsx"
+              onChange={(e) => setIntakeFile(e.target.files?.[0] || null)}
+              style={{ color: '#cbd5e1' }}
+            />
+            <button onClick={handleNcrpIntake} disabled={!intakeFile || intakeUploading} style={buttonStyle}>
+              {intakeUploading ? 'Importing...' : 'Import CSV/XLSX'}
+            </button>
+          </div>
+          {intakeResult ? <div style={{ color: '#cbd5e1', marginTop: 10, fontSize: 13 }}>{intakeResult}</div> : null}
         </div>
 
         {/* ── Critical Alert Banner ── */}
@@ -563,7 +605,7 @@ export default function App() {
                     <td>{item.ml_predicted_type || item.ml_prediction || '—'}</td>
                     <td><span className={getRiskClass(item.risk_level)}>{item.risk_level}</span></td>
                     <td>{item.ai_confidence != null ? `${item.ai_confidence}%` : '—'}</td>
-                    <td>{item.status}</td>
+                    <td><span className={`status-pill status-${String(item.status || 'open').toLowerCase().replace(/\s+/g, '-')}`}>{item.status}</span></td>
                     <td>{item.attack_channel || 'Unknown'}</td>
                   </tr>
                 ))}
@@ -626,17 +668,75 @@ function ModelStat({ label, value }) {
 }
 
 function IncidentCard({ item, campaign, showReason }) {
+  const [expanded, setExpanded] = useState(false);
+  const [state, setState] = useState('Accept');
+  const [remarks, setRemarks] = useState('');
+  const [watchlist, setWatchlist] = useState(false);
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    if (!expanded) return;
+    fetch(`${API}/complaints/${item.id}/verification`, { headers: getAuthHeaders() })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        if (!d) return;
+        setState(d.verification_state || 'Accept');
+        setRemarks(d.remarks || '');
+        setWatchlist(Boolean(d.watchlist));
+      })
+      .catch(() => {});
+  }, [item.id, expanded]);
+
+  const saveVerification = async () => {
+    setMessage('');
+    try {
+      const res = await fetch(`${API}/complaints/${item.id}/verification`, {
+        method: 'POST',
+        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state, remarks: remarks || null, watchlist }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.detail || 'Verification save failed');
+      setMessage('Verification saved.');
+    } catch (err) {
+      setMessage(err.message);
+    }
+  };
+
+  const downloadDraft = async () => {
+    try {
+      const res = await fetch(`${API}/cyber-patrolling/complaints/${item.id}/79-3-b-draft`, { headers: getAuthHeaders() });
+      if (!res.ok) throw new Error('Draft export failed');
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `79-3-b-${item.id}.html`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.URL.revokeObjectURL(url);
+      setMessage('Non-final draft downloaded.');
+    } catch (err) {
+      setMessage(err.message);
+    }
+  };
+
+  const statusClass = `status-${String(item.status || 'open').toLowerCase().replace(/\s+/g, '-')}`;
+
   return (
-    <div className="incident-card critical-border">
+    <div className={`incident-card ${item.risk_level === 'Critical' ? 'critical-border' : ''}`}>
       <div className="incident-top">
         <strong>{item.id}</strong>
         <span className={getRiskClass(item.risk_level)}>{item.risk_level}</span>
       </div>
-      <p><strong>User:</strong> {item.user_name}</p>
-      <p><strong>Threat:</strong> {item.threat_type}</p>
-      <p><strong>Score:</strong> {item.risk_score} · Confidence: {item.ai_confidence != null ? `${item.ai_confidence}%` : '—'}</p>
-      <p><strong>Status:</strong> {item.status}</p>
-      <p><strong>Channel:</strong> {item.attack_channel || 'Unknown'}</p>
+      <div className="incident-summary">
+        <p><strong>User:</strong> {item.user_name}</p>
+        <p><strong>Threat:</strong> {item.threat_type}</p>
+        <p><strong>Score:</strong> {item.risk_score} · <span className="numeric-nowrap">Confidence: {item.ai_confidence != null ? `${item.ai_confidence}%` : '—'}</span></p>
+        <p><strong>Status:</strong> <span className={`status-pill ${statusClass}`}>{item.status}</span></p>
+        <p><strong>Channel:</strong> {item.attack_channel || 'Unknown'}</p>
+      </div>
       {campaign && (
         <p className="campaign-chip">⚠ Linked with {item.linked_case_count} earlier case(s)</p>
       )}
@@ -646,6 +746,40 @@ function IncidentCard({ item, campaign, showReason }) {
           {(item.ai_reason || '').split('\n\n')[1]?.replace('Risk Explanation:\n', '') || 'Sensitive priority pattern detected.'}
         </p>
       )}
+      <button
+        type="button"
+        className="triage-actions-trigger"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(value => !value)}
+      >
+        {expanded ? 'Close triage actions' : 'Review & triage'}
+      </button>
+      {expanded ? (
+        <div className="triage-actions">
+          <label>
+            Verification
+            <select value={state} onChange={e => setState(e.target.value)}>
+              <option>Accept</option>
+              <option>Reject</option>
+              <option>Modify</option>
+              <option>False Positive</option>
+            </select>
+          </label>
+          <label>
+            Remarks
+            <input value={remarks} onChange={e => setRemarks(e.target.value)} placeholder="Add review remarks" />
+          </label>
+          <label className="watchlist-control">
+            <input type="checkbox" checked={watchlist} onChange={e => setWatchlist(e.target.checked)} />
+            Add to watchlist
+          </label>
+          <div className="triage-actions-buttons">
+            <button onClick={saveVerification}>Save verification</button>
+            <button onClick={downloadDraft}>79(3)(b) draft</button>
+          </div>
+          {message ? <div className="triage-message">{message}</div> : null}
+        </div>
+      ) : null}
     </div>
   );
 }

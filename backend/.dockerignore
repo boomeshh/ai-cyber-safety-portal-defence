@@ -9,9 +9,11 @@ tests/
 complaints.db
 complaints.db-*
 complaints_export.xlsx
+*.xlsx
 *.sqlite
 *.sqlite3
 *.db
+*.db-*
 uploads/
 uploads/*
 *.py[cod]

@@ -619,3 +619,172 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* Light-mode Cyber Intelligence Portal — CERT */
+:root {
+  --portal-canvas: #F4F6F9;
+  --portal-card: #FFFFFF;
+  --portal-border: #DCE3EC;
+  --portal-text: #0F172A;
+  --portal-muted: #475569;
+  --portal-accent: #0F766E;
+}
+html, body { background: var(--portal-canvas); color: var(--portal-text); }
+.cert-page,
+.loading-screen { background: var(--portal-canvas); color: var(--portal-text); }
+.cert-shell { color: var(--portal-text); }
+.hero h1,
+.panel-header h2 { color: var(--portal-text); }
+.hero p,
+.updated-time { color: var(--portal-muted); }
+.kicker { color: var(--portal-accent); letter-spacing: .08em; }
+.live-pill,
+.engine-badge,
+.panel-tag,
+.summary-card,
+.panel,
+.model-stat,
+.cluster-card,
+.incident-card,
+.graph-node,
+.graph-edge-list,
+.empty-state {
+  background: var(--portal-card);
+  color: var(--portal-text);
+  border: 1px solid var(--portal-border);
+  box-shadow: 0 5px 18px rgba(15, 23, 42, 0.045);
+}
+.panel,
+.summary-card { border-radius: 14px; padding: 16px; }
+.summary-card { padding: 14px 16px; }
+.summary-label,
+.model-stat-label,
+.cluster-row,
+.bar-label,
+.empty-state { color: var(--portal-muted); }
+.summary-value,
+.summary-text,
+.model-stat-value,
+.cluster-row strong,
+.graph-label { color: var(--portal-text); }
+.summary-text { color: var(--portal-accent); }
+.critical-card { border-color: #FECACA; box-shadow: inset 3px 0 #DC2626; }
+.panel-header { margin-bottom: 12px; }
+.panel-tag { color: #334155; box-shadow: none; padding: 5px 9px; }
+.red-tag { background: #FEF2F2; border-color: #FECACA; color: #991B1B; }
+.amber-tag { background: #FFFBEB; border-color: #FDE68A; color: #92400E; }
+.risk { color: #334155; padding: 4px 9px; font-variant-numeric: tabular-nums; }
+.risk.critical { background: #FEE2E2; color: #991B1B; }
+.risk.high { background: #FFEDD5; color: #9A3412; }
+.risk.medium { background: #FEF3C7; color: #92400E; }
+.risk.low { background: #DCFCE7; color: #166534; }
+.alert-banner { background: #FEF2F2; color: #991B1B; border: 1px solid #FECACA; box-shadow: none; }
+.alert-banner.safe { background: #F0FDF4; color: #166534; border-color: #BBF7D0; }
+.engine-badge { background: #F0FDFA; color: var(--portal-accent); border-color: #99F6E4; }
+.engine-dot { background: #0F766E; box-shadow: none; }
+.engine-fallback { color: #92400E; }
+.critical-border { border-color: #FECACA; box-shadow: inset 3px 0 #DC2626; }
+.incident-card p { color: var(--portal-muted); margin-bottom: 5px; font-size: .88rem; }
+.incident-card strong { color: #334155; }
+.list-wrap { gap: 9px; }
+.chart-grid, .bottom-grid { gap: 14px; }
+.table-wrap { border: 1px solid var(--portal-border); border-radius: 10px; }
+.mini-table { background: #FFFFFF; }
+.mini-table thead { background: #F1F5F9; }
+.mini-table th,
+.mini-table td {
+  color: var(--portal-muted);
+  border-color: var(--portal-border);
+  padding: 9px 11px;
+  font-size: .84rem;
+  font-variant-numeric: tabular-nums;
+}
+.mini-table th { color: #334155; font-weight: 700; }
+.mini-table th:first-child,
+.mini-table td:first-child,
+.mini-table td:nth-child(6) { white-space: nowrap; }
+.bars { gap: 10px; }
+.bar-row { grid-template-columns: 130px 1fr 38px; gap: 10px; }
+.bar-value { color: #334155; font-variant-numeric: tabular-nums; }
+.bar-track { background: #E8EDF4; border: 0; height: 9px; }
+.bar-fill { background: var(--portal-accent); }
+.campaign-chip { background: #FFFBEB; border-radius: 999px; padding: 3px 8px; color: #92400E !important; width: fit-content; }
+.cluster-sig { color: var(--portal-accent); }
+.cluster-row { border-color: #E8EDF4; }
+.panel-toggle { color: #0F172A; }
+.cert-page button,
+.loading-screen button {
+  background: var(--portal-accent) !important;
+  color: #FFFFFF !important;
+  border: 1px solid var(--portal-accent) !important;
+  box-shadow: none !important;
+  border-radius: 8px !important;
+}
+.cert-page input,
+.cert-page select,
+.cert-page textarea,
+.loading-screen input,
+.loading-screen select,
+.loading-screen textarea {
+  background: #FFFFFF !important;
+  color: #0F172A !important;
+  border: 1px solid var(--portal-border) !important;
+  border-radius: 8px !important;
+}
+.cert-page input::placeholder,
+.cert-page textarea::placeholder { color: #64748B; }
+.triage-actions {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--portal-border);
+  display: grid;
+  gap: 8px;
+}
+.cert-page button.triage-actions-trigger {
+  margin-top: 8px;
+  background: #F0FDFA !important;
+  color: var(--portal-accent) !important;
+  border-color: #99F6E4 !important;
+}
+.status-pill {
+  display: inline-flex;
+  white-space: nowrap;
+  border-radius: 999px;
+  padding: 3px 8px;
+  background: #F1F5F9;
+  color: #334155;
+  font-size: .76rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.status-open { background: #EFF6FF; color: #1E40AF; }
+.status-under-review { background: #FFFBEB; color: #92400E; }
+.status-escalated { background: #FEF2F2; color: #991B1B; }
+.status-action-initiated { background: #F5F3FF; color: #5B21B6; }
+.status-resolved { background: #F0FDF4; color: #166534; }
+.status-archived { background: #F1F5F9; color: #475569; }
+.numeric-nowrap { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.incident-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 14px; }
+.incident-summary p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.triage-actions label { display: grid; gap: 5px; color: #475569; font-size: .82rem; font-weight: 650; }
+.triage-actions input:not([type="checkbox"]),
+.triage-actions select {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+}
+.triage-actions .watchlist-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.triage-actions-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.triage-message { color: #334155; font-size: .84rem; }
+.loading-screen p { color: #475569 !important; }
+@media (max-width: 760px) {
+  .cert-page { padding: 16px; }
+  .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .bar-row { grid-template-columns: 100px 1fr 32px; }
+  .incident-summary { grid-template-columns: 1fr; }
+  .incident-summary p { white-space: normal; }
+}

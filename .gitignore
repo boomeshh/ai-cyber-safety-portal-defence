@@ -1,6 +1,9 @@
 # Environment files — never commit real secrets
 **/.env
-backend/.env
+**/.env.*
+!**/.env.example
+.vscode/
+/.cache_ggshield
 
 # Kiro IDE generated files
 .kiro/
@@ -32,10 +35,9 @@ htmlcov/
 
 # DB
 *.db
-backend/*.db
-*.db-journal
-*.db-shm
-*.db-wal
+*.db-*
+*.sqlite
+*.sqlite3
 
 # Excel exports (generated at runtime)
 *.xlsx

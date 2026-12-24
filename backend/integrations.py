@@ -26,7 +26,12 @@ SMTP_PORT     = int(os.getenv("SMTP_PORT", "587"))
 SMTP_USER     = os.getenv("SMTP_USER", "")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "").replace(" ", "")
 ALERT_TO      = os.getenv("ALERT_TO", "")
-EMAIL_ENABLED = os.getenv("EMAIL_ENABLED", "false").lower() == "true"
+EMAIL_DRY_RUN = os.getenv("EMAIL_DRY_RUN", "false").lower() == "true"
+ENABLE_SMTP   = os.getenv("ENABLE_SMTP", "false").lower() == "true"
+EMAIL_ENABLED = (
+    os.getenv("EMAIL_ENABLED", "false").lower() == "true"
+    or ENABLE_SMTP
+) and not EMAIL_DRY_RUN
 
 # ---------------------------------------------------------------------------
 # Resend configuration
@@ -52,6 +57,10 @@ def send_resend_alert(subject: str, html: str) -> bool:
     Returns True on success, False on failure.
     Silently skips if RESEND_ENABLED is False or credentials are missing.
     """
+    if EMAIL_DRY_RUN:
+        logger.info("[integrations] Resend dry run — no email sent.")
+        return False
+
     if not RESEND_ENABLED:
         logger.debug("[integrations] Resend alerts disabled (RESEND_ENABLED=false).")
         return False
@@ -97,6 +106,10 @@ def send_alert_email(
     Returns True on success, False on failure.
     Silently skips if EMAIL_ENABLED is False or credentials are missing.
     """
+    if EMAIL_DRY_RUN:
+        logger.info("[integrations] SMTP dry run — no email sent.")
+        return False
+
     if not EMAIL_ENABLED:
         logger.debug("[integrations] Email alerts disabled (EMAIL_ENABLED=false).")
         return False

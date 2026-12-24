@@ -1,6 +1,6 @@
 from fastapi import FastAPI, UploadFile, File, Form, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, EmailStr
 from datetime import datetime, timedelta
 from typing import Optional
@@ -10,6 +10,11 @@ import os
 import hashlib
 import secrets
 import mimetypes
+import json
+import re
+import csv
+import io
+from html import escape
 
 # Load .env file if present (optional — does not crash if missing)
 try:
@@ -45,6 +50,12 @@ from security_utils import (
 )
 from rule_engine import calculate_rule_risk
 from seed_data import seed_complaints
+from cyber_patrolling import (
+    MAX_INTAKE_BYTES,
+    extract_iocs,
+    normalize_ioc,
+    parse_intake_file,
+)
 
 app = FastAPI(title="Rakshak AI - Hybrid ML Backend")
 
@@ -331,6 +342,71 @@ def init_db():
             verdict TEXT NOT NULL,
             comment TEXT,
             created_at TEXT NOT NULL
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS cyber_intake_batches (
+            id TEXT PRIMARY KEY,
+            source_name TEXT NOT NULL,
+            source_sha256 TEXT NOT NULL,
+            content_type TEXT,
+            accepted_rows INTEGER NOT NULL,
+            rejected_rows INTEGER NOT NULL,
+            imported_by TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS cyber_intake_rejections (
+            id TEXT PRIMARY KEY,
+            batch_id TEXT NOT NULL,
+            row_number INTEGER NOT NULL,
+            reason TEXT NOT NULL,
+            raw_preview TEXT,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS ioc_records (
+            id TEXT PRIMARY KEY,
+            ioc_type TEXT NOT NULL,
+            normalized_value TEXT NOT NULL,
+            status TEXT NOT NULL,
+            is_blacklisted INTEGER NOT NULL DEFAULT 0,
+            watchlist INTEGER NOT NULL DEFAULT 0,
+            report_count INTEGER NOT NULL DEFAULT 1,
+            first_seen TEXT NOT NULL,
+            last_seen TEXT NOT NULL,
+            UNIQUE(ioc_type, normalized_value)
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS ioc_matches (
+            id TEXT PRIMARY KEY,
+            batch_id TEXT,
+            complaint_id TEXT,
+            ioc_id TEXT NOT NULL,
+            source_row INTEGER,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS cert_verifications (
+            id TEXT PRIMARY KEY,
+            complaint_id TEXT NOT NULL,
+            verification_state TEXT NOT NULL,
+            remarks TEXT,
+            watchlist INTEGER NOT NULL DEFAULT 0,
+            actor_id TEXT NOT NULL,
+            actor_name TEXT NOT NULL,
+            actor_role TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE(complaint_id)
         )
     """)
 
@@ -958,6 +1034,17 @@ class StatusUpdate(BaseModel):
     status: str
 
 
+class IOCStatusUpdate(BaseModel):
+    status: str
+    remarks: Optional[str] = None
+
+
+class VerificationUpdate(BaseModel):
+    state: str
+    remarks: Optional[str] = None
+    watchlist: bool = False
+
+
 # ---------------- Routes ----------------
 @app.get("/")
 def root():
@@ -968,6 +1055,492 @@ def root():
 def health_check():
     """Public health check — no auth, no DB, no ML. Safe for uptime monitors."""
     return {"status": "ok", "service": "rakshak-ai-backend"}
+
+
+@app.post("/cyber-patrolling/intake")
+@app.post("/ncrp/intake")
+async def cyber_patrolling_intake(
+    file: UploadFile = File(...),
+    authorization: Optional[str] = Header(default=None),
+):
+    """Bulk intake for NCRP CSV/XLSX reports; returns accepted/rejected row summaries."""
+    actor = require_roles(authorization, ["admin", "cert"])
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="A CSV or XLSX file is required.")
+
+    filename = file.filename.lower()
+    if not filename.endswith((".csv", ".xlsx")):
+        raise HTTPException(status_code=400, detail="Unsupported file type. Upload .csv or .xlsx only.")
+
+    content = await file.read(MAX_INTAKE_BYTES + 1)
+    if len(content) > MAX_INTAKE_BYTES:
+        raise HTTPException(status_code=413, detail="Intake file exceeds the 10 MB size limit.")
+
+    try:
+        rows, rejection_rows = parse_intake_file(file.filename, content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    batch_id = f"CP-{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
+    source_sha256 = hashlib.sha256(content).hexdigest()
+    created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    accepted = 0
+
+    conn = get_connection()
+    conn.execute(
+        """
+        INSERT INTO cyber_intake_batches (
+            id, source_name, source_sha256, content_type, accepted_rows,
+            rejected_rows, imported_by, created_at
+        ) VALUES (?, ?, ?, ?, 0, 0, ?, ?)
+        """,
+        (batch_id, file.filename, source_sha256, file.content_type or "", actor["id"], created_at),
+    )
+
+    for rejection in rejection_rows:
+        conn.execute(
+            """
+            INSERT INTO cyber_intake_rejections (
+                id, batch_id, row_number, reason, raw_preview, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                f"CPR-{secrets.token_hex(8)}",
+                batch_id,
+                rejection["row_number"],
+                rejection["reason"],
+                rejection["raw_preview"],
+                created_at,
+            ),
+        )
+
+    statuses = []
+    rejection_details = list(rejection_rows)
+    for source_row, row in enumerate(rows, start=2):
+        iocs = extract_iocs(row)
+        has_ioc = any(iocs[key] for key in ("urls", "domains", "emails", "phones", "upi"))
+        has_ioc = has_ioc or any(iocs["social_handles"].values())
+
+        if not has_ioc:
+            rejection_details.append({
+                "row_number": source_row,
+                "reason": "Malformed row: no supported IOC found.",
+                "raw_preview": str(row)[:500],
+            })
+            conn.execute(
+                """
+                INSERT INTO cyber_intake_rejections (
+                    id, batch_id, row_number, reason, raw_preview, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    f"CPR-{secrets.token_hex(8)}",
+                    batch_id,
+                    source_row,
+                    "Malformed row: no supported IOC found.",
+                    str(row)[:500],
+                    created_at,
+                ),
+            )
+            continue
+
+        accepted += 1
+        row_statuses = []
+        flattened = []
+        flattened.extend(("url", value) for value in iocs["urls"])
+        flattened.extend(("domain", value) for value in iocs["domains"])
+        flattened.extend(("email", value) for value in iocs["emails"])
+        flattened.extend(("phone", value) for value in iocs["phones"])
+        flattened.extend(("upi", value) for value in iocs["upi"])
+        flattened.extend(("telegram_handle", value) for value in iocs["social_handles"]["telegram"])
+        flattened.extend(("whatsapp_handle", value) for value in iocs["social_handles"]["whatsapp"])
+
+        for ioc_type, raw_value in flattened:
+            normalized = normalize_ioc(ioc_type, raw_value)
+            if not normalized:
+                continue
+            existing = conn.execute(
+                "SELECT * FROM ioc_records WHERE ioc_type = ? AND normalized_value = ?",
+                (ioc_type, normalized),
+            ).fetchone()
+
+            if existing:
+                if existing["is_blacklisted"]:
+                    status = "Blacklisted"
+                elif existing["watchlist"]:
+                    status = "Under Monitoring"
+                else:
+                    status = "Previously Reported"
+                conn.execute(
+                    """
+                    UPDATE ioc_records
+                    SET status = ?, report_count = report_count + 1, last_seen = ?
+                    WHERE id = ?
+                    """,
+                    (status, created_at, existing["id"]),
+                )
+                ioc_id = existing["id"]
+            else:
+                status = "New"
+                ioc_id = f"IOC-{secrets.token_hex(10)}"
+                conn.execute(
+                    """
+                    INSERT INTO ioc_records (
+                        id, ioc_type, normalized_value, status, is_blacklisted,
+                        watchlist, report_count, first_seen, last_seen
+                    ) VALUES (?, ?, ?, ?, 0, 0, 1, ?, ?)
+                    """,
+                    (ioc_id, ioc_type, normalized, status, created_at, created_at),
+                )
+
+            conn.execute(
+                """
+                INSERT INTO ioc_matches (
+                    id, batch_id, complaint_id, ioc_id, source_row, created_at
+                ) VALUES (?, ?, NULL, ?, ?, ?)
+                """,
+                (f"IOCM-{secrets.token_hex(8)}", batch_id, ioc_id, source_row, created_at),
+            )
+            row_statuses.append({"type": ioc_type, "value": normalized, "status": status})
+        if row_statuses:
+            statuses.append({"row": source_row, "iocs": row_statuses, "payment_flags": iocs["payment_flags"]})
+
+    rejected_count = len(rejection_rows) + sum(
+        1 for row in rows
+        if not any(extract_iocs(row)[key] for key in ("urls", "domains", "emails", "phones", "upi"))
+        and not any(extract_iocs(row)["social_handles"].values())
+    )
+    conn.execute(
+        "UPDATE cyber_intake_batches SET accepted_rows = ?, rejected_rows = ? WHERE id = ?",
+        (accepted, rejected_count, batch_id),
+    )
+    conn.commit()
+    conn.close()
+
+    write_audit(
+        actor["id"], actor["full_name"], actor["role"],
+        "CYBER_PATROLLING_INTAKE", "cyber_intake", batch_id,
+        details=f"file={file.filename} sha256={source_sha256} accepted={accepted} rejected={rejected_count}",
+    )
+    return {
+        "success": True,
+        "batch_id": batch_id,
+        "source_sha256": source_sha256,
+        "accepted_rows": accepted,
+        "rejected_rows": rejected_count,
+        "rejections": rejection_details,
+        "payment_flags_detected": sorted({
+            flag
+            for row in statuses
+            for flag in row["payment_flags"]
+        }),
+        "rows": statuses,
+    }
+
+
+@app.get("/cyber-patrolling/iocs")
+def list_normalized_iocs(
+    status: Optional[str] = None,
+    ioc_type: Optional[str] = None,
+    limit: int = 500,
+    authorization: Optional[str] = Header(default=None),
+):
+    require_roles(authorization, ["admin", "cert"])
+    limit = max(1, min(limit, 5000))
+    conn = get_connection()
+    clauses = []
+    params = []
+    if status:
+        clauses.append("status = ?")
+        params.append(status)
+    if ioc_type:
+        clauses.append("ioc_type = ?")
+        params.append(ioc_type)
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    params.append(limit)
+    rows = conn.execute(
+        f"SELECT * FROM ioc_records{where} ORDER BY last_seen DESC LIMIT ?",
+        params,
+    ).fetchall()
+    conn.close()
+    return {"success": True, "count": len(rows), "iocs": [dict(row) for row in rows]}
+
+
+@app.post("/cyber-patrolling/iocs/{ioc_id}/status")
+def update_ioc_status(
+    ioc_id: str,
+    payload: IOCStatusUpdate,
+    authorization: Optional[str] = Header(default=None),
+):
+    actor = require_roles(authorization, ["admin", "cert"])
+    allowed = {"New", "Previously Reported", "Blacklisted", "Under Monitoring"}
+    if payload.status not in allowed:
+        raise HTTPException(status_code=400, detail="status must be New, Previously Reported, Blacklisted, or Under Monitoring.")
+
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM ioc_records WHERE id = ?", (ioc_id,)).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="IOC not found.")
+    old_status = row["status"]
+    conn.execute(
+        """
+        UPDATE ioc_records
+        SET status = ?, is_blacklisted = ?, watchlist = ?, last_seen = ?
+        WHERE id = ?
+        """,
+        (
+            payload.status,
+            1 if payload.status == "Blacklisted" else 0,
+            1 if payload.status in {"Blacklisted", "Under Monitoring"} else 0,
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            ioc_id,
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+    write_audit(
+        actor["id"], actor["full_name"], actor["role"],
+        "IOC_STATUS_CHANGED", "ioc", ioc_id,
+        old_value=old_status,
+        new_value=payload.status,
+        details=payload.remarks or "",
+    )
+    return {"success": True, "ioc_id": ioc_id, "status": payload.status}
+
+
+@app.post("/complaints/{complaint_id}/verification")
+@app.post("/cyber-patrolling/complaints/{complaint_id}/verification")
+@app.post("/cert/complaints/{complaint_id}/verification")
+def persist_cert_verification(
+    complaint_id: str,
+    payload: VerificationUpdate,
+    authorization: Optional[str] = Header(default=None),
+):
+    actor = require_roles(authorization, ["admin", "cert"])
+    allowed = {"Accept", "Reject", "Modify", "False Positive"}
+    if payload.state not in allowed:
+        raise HTTPException(status_code=400, detail="state must be Accept, Reject, Modify, or False Positive.")
+
+    conn = get_connection()
+    exists = conn.execute("SELECT id FROM complaints WHERE id = ?", (complaint_id,)).fetchone()
+    if not exists:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Complaint not found.")
+    existing = conn.execute(
+        "SELECT * FROM cert_verifications WHERE complaint_id = ?",
+        (complaint_id,),
+    ).fetchone()
+    old_state = existing["verification_state"] if existing else None
+    created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    if existing:
+        conn.execute(
+            """
+            UPDATE cert_verifications
+            SET verification_state = ?, remarks = ?, watchlist = ?, actor_id = ?,
+                actor_name = ?, actor_role = ?, created_at = ?
+            WHERE complaint_id = ?
+            """,
+            (
+                payload.state,
+                payload.remarks,
+                1 if payload.watchlist else 0,
+                actor["id"],
+                actor["full_name"],
+                actor["role"],
+                created_at,
+                complaint_id,
+            ),
+        )
+    else:
+        conn.execute(
+            """
+            INSERT INTO cert_verifications (
+                id, complaint_id, verification_state, remarks, watchlist,
+                actor_id, actor_name, actor_role, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                f"CV-{secrets.token_hex(10)}",
+                complaint_id,
+                payload.state,
+                payload.remarks,
+                1 if payload.watchlist else 0,
+                actor["id"],
+                actor["full_name"],
+                actor["role"],
+                created_at,
+            ),
+        )
+    conn.commit()
+    conn.close()
+
+    write_audit(
+        actor["id"], actor["full_name"], actor["role"],
+        "CERT_VERIFICATION_UPDATED", "complaint", complaint_id,
+        old_value=old_state,
+        new_value=payload.state,
+        details=f"remarks={payload.remarks or ''}; watchlist={payload.watchlist}",
+    )
+    return {
+        "success": True,
+        "complaint_id": complaint_id,
+        "state": payload.state,
+        "remarks": payload.remarks,
+        "watchlist": payload.watchlist,
+        "updated_at": created_at,
+        "actor": actor["full_name"],
+    }
+
+
+@app.get("/complaints/{complaint_id}/verification")
+@app.get("/cyber-patrolling/complaints/{complaint_id}/verification")
+@app.get("/cert/complaints/{complaint_id}/verification")
+def get_cert_verification(
+    complaint_id: str,
+    authorization: Optional[str] = Header(default=None),
+):
+    require_roles(authorization, ["admin", "cert"])
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT * FROM cert_verifications WHERE complaint_id = ?",
+        (complaint_id,),
+    ).fetchone()
+    conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="Verification state not found.")
+    result = dict(row)
+    result["watchlist"] = bool(result["watchlist"])
+    return result
+
+
+@app.get("/admin/complaints/{complaint_id}/79-3-b-draft")
+@app.get("/cyber-patrolling/complaints/{complaint_id}/79-3-b-draft")
+def get_section_79_3_b_draft(
+    complaint_id: str,
+    authorization: Optional[str] = Header(default=None),
+):
+    """Generate a structured, non-final Section 79(3)(b) draft notice."""
+    actor = require_roles(authorization, ["admin", "cert"])
+    conn = get_connection()
+    row = conn.execute("SELECT * FROM complaints WHERE id = ?", (complaint_id,)).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Complaint not found.")
+
+    row = dict(row)
+    row = _hydrate_complaint_row(row)
+    evidence_refs = []
+    evidence_hash = row.get("evidence_hash")
+    evidence_path = row.get("evidence_path")
+    evidence_verification = "No physical evidence attachment"
+    if evidence_hash:
+        if evidence_path and os.path.exists(evidence_path):
+            actual_hash = hashlib.sha256()
+            with open(evidence_path, "rb") as evidence_file:
+                for chunk in iter(lambda: evidence_file.read(8192), b""):
+                    actual_hash.update(chunk)
+            reference_matches = actual_hash.hexdigest() == str(evidence_hash).lower()
+            evidence_verification = (
+                "SHA-256 reference CHECKED — matches stored evidence"
+                if reference_matches
+                else "SHA-256 reference CHECK FAILED — recompute before use"
+            )
+        else:
+            evidence_verification = "SHA-256 reference from stored evidence metadata (file unavailable)"
+        evidence_refs.append(
+            f"{escape(row.get('evidence_name') or 'Evidence attachment')} — SHA-256: {escape(str(evidence_hash))} — {evidence_verification}"
+        )
+    elif evidence_path and os.path.exists(evidence_path):
+        actual_hash = hashlib.sha256()
+        with open(evidence_path, "rb") as evidence_file:
+            for chunk in iter(lambda: evidence_file.read(8192), b""):
+                actual_hash.update(chunk)
+        evidence_refs.append(
+            f"{escape(row.get('evidence_name') or 'Evidence attachment')} — SHA-256: {actual_hash.hexdigest()} — SHA-256 reference CHECKED"
+        )
+    else:
+        complaint_reference = json.dumps({
+            "complaint_id": row.get("id"),
+            "created_at": row.get("created_at"),
+            "threat_type": row.get("threat_type"),
+            "risk_score": row.get("risk_score"),
+        }, sort_keys=True).encode("utf-8")
+        evidence_refs.append(
+            f"No physical evidence attachment; complaint-reference SHA-256: {hashlib.sha256(complaint_reference).hexdigest()}"
+        )
+
+    ev_indicators = {}
+    try:
+        ev_indicators = json.loads(row.get("evidence_indicators") or "{}")
+    except Exception:
+        pass
+
+    ioc_items = []
+    for ioc_type in ("urls", "domains", "emails", "phones"):
+        for value in ev_indicators.get(ioc_type, []):
+            ioc_items.append(f"{ioc_type.rstrip('s').upper()}: {escape(str(value))}")
+
+    verification = conn.execute(
+        "SELECT * FROM cert_verifications WHERE complaint_id = ?",
+        (complaint_id,),
+    ).fetchone()
+    conn.close()
+
+    generated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    verification_text = "No CERT/Admin verification recorded"
+    if verification:
+        verification_text = (
+            f"{verification['verification_state']} — "
+            f"{escape(verification['remarks'] or 'No remarks')} "
+            f"(watchlist={'Yes' if verification['watchlist'] else 'No'}, "
+            f"updated {verification['created_at']})"
+        )
+
+    ioc_html = "<li>" + "</li><li>".join(ioc_items) + "</li>" if ioc_items else "<li>None extracted</li>"
+    evidence_html = "<li>" + "</li><li>".join(evidence_refs) + "</li>" if evidence_refs else "<li>No evidence attachment hash available</li>"
+    draft_id = f"79-3b-{complaint_id}-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+
+    html = f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Section 79(3)(b) Draft — {escape(complaint_id)}</title>
+<style>body{{font-family:Arial,sans-serif;max-width:900px;margin:32px auto;color:#172033}} 
+.draft{{background:#fff3cd;border:2px solid #a15c00;padding:16px;font-weight:bold}}
+table{{width:100%;border-collapse:collapse}}th,td{{border:1px solid #ccd3df;padding:8px;text-align:left}}
+.print-note{{display:none}}
+@media print{{body{{margin:0;max-width:none;color:#000}}.draft{{border:3px solid #000;break-inside:avoid}}table{{break-inside:avoid}}button{{display:none}}.print-note{{display:block;font-size:10px;margin-top:8px}}}}</style></head>
+<body>
+<div class="draft">NON-FINAL DRAFT ONLY — This document is not an issued legal notice and requires competent legal review and authorized action before use.</div>
+<button type="button" onclick="window.print()">Print / Save PDF</button>
+<h1>Section 79(3)(b) Notice Draft</h1>
+<table>
+<tr><th>Draft ID</th><td>{escape(draft_id)}</td></tr>
+<tr><th>Complaint ID</th><td>{escape(str(complaint_id))}</td></tr>
+<tr><th>Generated At</th><td>{generated_at}</td></tr>
+<tr><th>Generated By</th><td>{escape(actor['full_name'])} ({escape(actor['role'])})</td></tr>
+<tr><th>Verification State</th><td>{verification_text}</td></tr>
+<tr><th>Threat / Risk</th><td>{escape(str(row.get('threat_type', 'Unknown')))} / {escape(str(row.get('risk_level', 'Unknown')))} ({escape(str(row.get('risk_score', 0)))}/100)</td></tr>
+</table>
+<h2>Notice Basis</h2>
+<p>This structured draft summarizes reported cyber incident indicators for CERT/Admin review. It does not establish guilt or constitute an official direction.</p>
+<h2>Indicators of Compromise</h2><ul>{ioc_html}</ul>
+<h2>Evidence References</h2><ul>{evidence_html}</ul>
+<h2>Case Timeline</h2>
+<table><tr><th>Event</th><th>Description</th><th>Time</th></tr>
+{''.join(f"<tr><td>{escape(str(e['event']))}</td><td>{escape(str(e['description']))}</td><td>{escape(str(e['created_at']))}</td></tr>" for e in build_complaint_timeline(complaint_id))}
+</table>
+<h2>Required Authorized Review</h2>
+<ol><li>Verify factual basis and preserve chain of custody.</li><li>Obtain competent legal review for Section 79(3)(b) applicability.</li><li>Obtain designated authority approval before issuance or transmission.</li></ol>
+</body></html>"""
+
+    write_audit(
+        actor["id"], actor["full_name"], actor["role"],
+        "79_3_B_DRAFT_EXPORTED", "complaint", complaint_id,
+        details=f"draft_id={draft_id}; generated_at={generated_at}",
+    )
+    headers = {"Content-Disposition": f'attachment; filename="{draft_id}.html"'}
+    return HTMLResponse(content=html, headers=headers)
 
 
 @app.head("/health")

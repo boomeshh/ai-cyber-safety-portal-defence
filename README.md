@@ -12,7 +12,7 @@ The platform combines three role-specific React portals with a FastAPI API, Fire
 
 Live deployments: [rakshakai.online](https://www.rakshakai.online) · [admin.rakshakai.online](https://admin.rakshakai.online) · [cert.rakshakai.online](https://cert.rakshakai.online)
 
-Research paper: [Zenodo publication](https://zenodo.org/records/24224537?token=eyJhbGciOiJIUzUxMiJ9.eyJpZCI6IjQ3OWE3YTYyLWI4NTktNDkzZi04MTgyLTY0YTRmMjI0NDU2OSIsImRhdGEiOnt9LCJyYW5kb20iOiJiODg1YTA0YzE2ZmY2ZjBlYjc0MTc4NTRjMzZjOTEyOSJ9.kw_gWvVd8vIM0ZUCDgTi9ElXr0YMd6WrIVFH9vRWSnLGtJtarb236m-YZEurDn8Z56uUzxVcaZByythAnjoJbA)
+Research paper: [Zenodo publication](https://zenodo.org/records/24224537)
 
 ## System architecture
 
@@ -22,12 +22,12 @@ graph TD
     A[admin-frontend<br/>Operations portal]
     C[cert-frontend<br/>CERT portal]
     N[Nginx Alpine<br/>Reverse proxy and static assets]
-    API[FastAPI backend<br/>python:3.11-slim<br/>non-root appuser]
+    API[FastAPI backend<br/>python:3.11-slim<br/>non-root appuser (UID/GID 10001)]
     AUTH[Security and auth layer<br/>Firebase Admin JWT verification<br/>html.escape XSS sanitization<br/>Deny-by-default upload allowlist<br/>SHA-256 evidence hashing<br/>AES-256 encryption]
     ML[Hybrid ML risk scoring engine<br/>Rules + TF-IDF + classifier<br/>IOC extraction and campaign signals]
-    DB[(Persistent storage<br/>SQLite / PostgreSQL)]
-    EV[(Evidence volume<br/>Encrypted uploaded artifacts)]
-    CI[GitHub Actions CI/CD gatekeeper<br/>246 Pytest tests<br/>Matrix frontend builds<br/>Docker Buildx verification]
+    DB[(Persistent storage<br/>SQLite-only)]
+    EV[(Evidence volume)]
+    CI[GitHub Actions CI/CD gatekeeper<br/>259 Pytest tests<br/>Matrix frontend builds<br/>Docker Buildx verification]
 
     U --> N
     A --> N
@@ -45,6 +45,12 @@ graph TD
 ### Request and trust boundaries
 
 All portal traffic enters through the reverse proxy. The API does not trust client-supplied identity, file metadata, HTML, or risk assertions: it verifies Firebase Admin JWTs, applies role checks, sanitizes user-controlled text, validates uploads against an explicit allowlist, hashes evidence, and encrypts protected data before persistence.
+
+TLS termination is required for production and must be provided by a TLS-enabled reverse proxy or hosting platform. The default local Docker Compose deployment serves HTTP and does not itself terminate TLS.
+
+### Triage result framing
+
+In the published held-out benchmark, the standalone ML-only classifier reached **98.10% accuracy** (0.9809 macro F1). The production rule-override hybrid deliberately escalated rule/model disagreements to manual review and reached **33.33% exact-label accuracy** (0.2749 macro F1). The 98.10% result is therefore an ML ablation result, not the exact-label accuracy of the conservative hybrid workflow.
 
 ## Repository structure
 
@@ -69,7 +75,7 @@ All portal traffic enters through the reverse proxy. The API does not trust clie
 - **Zero-trust authentication:** Firebase Admin verifies JWTs server-side; email verification and role-based access controls gate protected workflows.
 - **XSS defense:** User-controlled text is escaped with `html.escape` before it is rendered or included in generated reports.
 - **Evidence controls:** File uploads use a deny-by-default extension and MIME allowlist, bounded validation, SHA-256 integrity hashing, and authenticated access.
-- **Confidentiality:** AES-256 encryption protects sensitive evidence and data at rest where configured.
+- **Confidentiality:** AES-256-GCM encrypts stored complaint text in SQLite where configured; this repository does not implement encrypted SQLite database files or encrypted evidence files as an out-of-the-box feature.
 - **Abuse resistance:** Authentication and sensitive API paths use rate limiting, security headers, and explicit error handling.
 - **Accountability:** Administrative actions and security-relevant events are recorded in an audit trail.
 - **ML safety:** Hybrid rules and ML signals produce explainable risk prioritization; model retraining is guarded against replacing a model when quality degrades.
@@ -84,7 +90,7 @@ Requires Docker Desktop with the Compose plugin.
 docker compose up --build
 ```
 
-Open the user portal at <http://localhost:3000> and the API health endpoint at <http://localhost:8000/>.
+Open the user portal at <http://localhost:3000> and the API health endpoint at <http://localhost:8000/>. Admin and CERT are separate manual-development services at <http://localhost:3001> and <http://localhost:3002>. Docker Compose currently starts the backend on host port 8000 and the user portal on host port 3000 only.
 
 Stop the stack with:
 
@@ -138,7 +144,7 @@ Run the backend suite locally:
 py -m pytest backend/tests/ -q
 ```
 
-The CI gatekeeper runs the 246-test backend suite, builds all three frontends through a Node matrix, and verifies container builds with Docker Buildx. Pull requests targeting `main` must pass all required jobs.
+The CI gatekeeper runs the 259-test backend suite, builds all three frontends through a Node matrix, and verifies container builds with Docker Buildx. Pull requests targeting `main` must pass all required jobs.
 
 ## Technology stack
 
@@ -148,7 +154,7 @@ The CI gatekeeper runs the 246-test backend suite, builds all three frontends th
 | Edge | Nginx Alpine reverse proxy and static asset server |
 | API | FastAPI, Uvicorn, Python 3.11 |
 | Analysis | scikit-learn TF-IDF, Logistic Regression, hybrid rules, IOC extraction |
-| Storage | SQLite for local operation; PostgreSQL-compatible persistence; evidence volume |
+| Storage | SQLite-only local/database storage; evidence volume |
 | Delivery | Docker Compose, GitHub Actions, Docker Buildx |
 
 ## API surface
@@ -163,6 +169,11 @@ The CI gatekeeper runs the 246-test backend suite, builds all three frontends th
 | GET | `/admin/overview` | Admin dashboard data |
 | GET | `/public/awareness` | Public anonymized statistics |
 | GET | `/admin/complaints/{id}/report` | Generate an incident report |
+| POST | `/cyber-patrolling/intake` | Admin/CERT CSV or XLSX NCRP IOC intake |
+| GET | `/cyber-patrolling/iocs` | List normalized IOC correlation records |
+| POST | `/cyber-patrolling/iocs/{ioc_id}/status` | Update an IOC status and audit the change |
+| POST/GET | `/complaints/{id}/verification` | Persist or retrieve CERT/Admin verification state |
+| GET | `/admin/complaints/{id}/79-3-b-draft` | Download a structured, non-final Section 79(3)(b) draft |
 
 ## Contributing
 
@@ -170,7 +181,7 @@ Keep changes scoped, add focused tests for behavior changes, and run the backend
 
 ## Research & Citation
 
-Rakshak AI: A Zero-Trust, Containerized Hybrid Machine Learning Framework for Low-Latency Cyber Threat Triage in Defense Environments. [Published on Zenodo](https://zenodo.org/records/24224537?token=eyJhbGciOiJIUzUxMiJ9.eyJpZCI6IjQ3OWE3YTYyLWI4NTktNDkzZi04MTgyLTY0YTRmMjI0NDU2OSIsImRhdGEiOnt9LCJyYW5kb20iOiJiODg1YTA0YzE2ZmY2ZjBlYjc0MTc4NTRjMzZjOTEyOSJ9.kw_gWvVd8vIM0ZUCDgTi9ElXr0YMd6WrIVFH9vRWSnLGtJtarb236m-YZEurDn8Z56uUzxVcaZByythAnjoJbA).
+Rakshak AI: A Zero-Trust, Containerized Hybrid Machine Learning Framework for Low-Latency Cyber Threat Triage in Defense Environments. [Published on Zenodo](https://zenodo.org/records/24224537).
 
 ## License and ownership
 

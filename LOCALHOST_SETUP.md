@@ -41,8 +41,8 @@ copy cert-frontend\.env.example cert-frontend\.env
 
 > Mac/Linux: use `cp` instead of `copy`.
 
-Edit `backend/.env` to add your real SMTP credentials if you want email alerts.
-Leave `EMAIL_ENABLED=false` to skip email sending during development.
+Copy `backend/.env.example` to `backend/.env` only for local secret overrides.
+Keep `EMAIL_ENABLED=false`, `ENABLE_SMTP=false`, and `EMAIL_DRY_RUN=true` for demo and development use.
 
 ---
 

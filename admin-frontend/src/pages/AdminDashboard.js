@@ -24,6 +24,9 @@ function ComplaintDetailPanel({ item, onClose }) {
   const [comment, setComment] = useState('');
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState('');
+  const [verificationState, setVerificationState] = useState('Accept');
+  const [verificationRemarks, setVerificationRemarks] = useState('');
+  const [watchlist, setWatchlist] = useState(false);
 
   useEffect(() => {
     if (tab === 'timeline' && !timeline) {
@@ -37,6 +40,17 @@ function ComplaintDetailPanel({ item, onClose }) {
     if (tab === 'feedback') {
       fetch(`${API}/admin/complaints/${item.id}/feedback`, { headers: getAuthHeaders() })
         .then(r => r.json()).then(d => setFeedback(Array.isArray(d) ? d : [])).catch(() => {});
+    }
+    if (tab === 'verification') {
+      fetch(`${API}/complaints/${item.id}/verification`, { headers: getAuthHeaders() })
+        .then(r => r.ok ? r.json() : null)
+        .then(d => {
+          if (!d) return;
+          setVerificationState(d.verification_state || 'Accept');
+          setVerificationRemarks(d.remarks || '');
+          setWatchlist(Boolean(d.watchlist));
+        })
+        .catch(() => {});
     }
   }, [tab, item.id, timeline]);
 
@@ -65,13 +79,55 @@ function ComplaintDetailPanel({ item, onClose }) {
     } catch { setMsg('Failed to save feedback.'); } finally { setSaving(false); }
   };
 
+  const saveVerification = async () => {
+    setSaving(true); setMsg('');
+    try {
+      const res = await fetch(`${API}/complaints/${item.id}/verification`, {
+        method: 'POST',
+        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state: verificationState, remarks: verificationRemarks || null, watchlist }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.detail || 'Verification save failed');
+      setMsg('CERT/Admin verification saved.');
+    } catch (err) {
+      setMsg(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const downloadDraft = async () => {
+    setSaving(true); setMsg('');
+    try {
+      const res = await fetch(`${API}/admin/complaints/${item.id}/79-3-b-draft`, { headers: getAuthHeaders() });
+      if (!res.ok) throw new Error('Draft export failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const disposition = res.headers.get('content-disposition') || '';
+      const match = disposition.match(/filename="?([^";]+)"?/i);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = match?.[1] || `79-3-b-${item.id}.html`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setMsg('Non-final Section 79(3)(b) draft downloaded.');
+    } catch (err) {
+      setMsg(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const tabStyle = (t) => ({
     padding: '6px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600,
     background: tab === t ? '#1e40af' : '#1e293b', color: tab === t ? '#fff' : '#94a3b8', border: 'none',
   });
 
   return (
-    <div style={{ background: '#0b1220', border: '1px solid #1e293b', borderRadius: 14, padding: 20, marginTop: 8 }}>
+    <div className="case-detail" style={{ background: '#0b1220', border: '1px solid #1e293b', borderRadius: 14, padding: 20, marginTop: 8 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
         <strong style={{ color: '#e2e8f0' }}>Case Detail: {item.id}</strong>
         <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: 18 }}>✕</button>
@@ -111,6 +167,8 @@ function ComplaintDetailPanel({ item, onClose }) {
         <button style={tabStyle('timeline')} onClick={() => setTab('timeline')}>Timeline</button>
         <button style={tabStyle('notes')} onClick={() => setTab('notes')}>Notes</button>
         <button style={tabStyle('feedback')} onClick={() => setTab('feedback')}>AI Feedback</button>
+        <button style={tabStyle('verification')} onClick={() => setTab('verification')}>CERT Verification</button>
+        <button style={{ ...tabStyle('draft'), background: '#854d0e' }} onClick={downloadDraft}>79(3)(b) Draft</button>
       </div>
 
       {msg ? <div style={{ color: '#4ade80', fontSize: 13, marginBottom: 8 }}>{msg}</div> : null}
@@ -182,6 +240,29 @@ function ComplaintDetailPanel({ item, onClose }) {
           </div>
         </div>
       )}
+
+      {tab === 'verification' && (
+        <div style={{ display: 'grid', gap: 8, maxWidth: 520 }}>
+          <select value={verificationState} onChange={e => setVerificationState(e.target.value)} style={inputStyle}>
+            <option>Accept</option>
+            <option>Reject</option>
+            <option>Modify</option>
+            <option>False Positive</option>
+          </select>
+          <textarea
+            value={verificationRemarks}
+            onChange={e => setVerificationRemarks(e.target.value)}
+            placeholder="Verification remarks..."
+            style={{ ...inputStyle, minHeight: 80 }}
+          />
+          <label style={{ color: '#cbd5e1', fontSize: 13 }}>
+            <input type="checkbox" checked={watchlist} onChange={e => setWatchlist(e.target.checked)} /> Add to watchlist
+          </label>
+          <button onClick={saveVerification} disabled={saving} style={{ ...buttonStyle, width: 'fit-content' }}>
+            {saving ? 'Saving...' : 'Save Verification'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -220,6 +301,9 @@ export default function AdminDashboard() {
   const USER_PAGE_SIZE = 10;
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
   const [collapsed, setCollapsed] = useState({ campaign: true, audit: true, users: true });
+  const [intakeFile, setIntakeFile] = useState(null);
+  const [intakeResult, setIntakeResult] = useState('');
+  const [intakeUploading, setIntakeUploading] = useState(false);
   const toggleSection = (key) => setCollapsed((c) => ({ ...c, [key]: !c[key] }));
 
   const loadDashboardData = async () => {
@@ -244,6 +328,27 @@ export default function AdminDashboard() {
       if (!res.ok || !data.success) throw new Error(data.detail || data.message || 'Status update failed');
       loadDashboardData();
     } catch (err) { alert(err.message); }
+  };
+
+  const handleNcrpIntake = async () => {
+    if (!intakeFile) return;
+    setIntakeUploading(true); setIntakeResult('');
+    try {
+      const form = new FormData();
+      form.append('file', intakeFile);
+      const res = await fetch(`${API}/cyber-patrolling/intake`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: form,
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.detail || 'NCRP intake failed');
+      setIntakeResult(`Accepted ${d.accepted_rows} row(s); rejected ${d.rejected_rows}.`);
+    } catch (err) {
+      setIntakeResult(err.message);
+    } finally {
+      setIntakeUploading(false);
+    }
   };
 
   const openEvidence = async (complaintId) => {
@@ -314,8 +419,8 @@ export default function AdminDashboard() {
   return (
     <div className="dashboard-shell">
       <div className="dashboard-topbar">
-        <div><h1 style={{ marginBottom: 6 }}>Admin Triage Dashboard</h1><p style={{ color: '#94a3b8' }}>Role-based review, case operations, user registry, audit visibility, and campaign intelligence.</p></div>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}><div style={{ color: '#cbd5e1', fontSize: 14 }}>{user.full_name} · {user.role}</div><button style={buttonStyle} onClick={() => { logoutUser(); setUser(null); }}>Logout</button></div>
+        <div><h1 style={{ marginBottom: 6 }}>Admin Triage Dashboard</h1><p className="dashboard-subtitle" style={{ color: '#94a3b8' }}>Role-based review, case operations, user registry, audit visibility, and campaign intelligence.</p></div>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}><div className="current-user-label" style={{ color: '#cbd5e1', fontSize: 14 }}>{user.full_name} · {user.role}</div><button style={buttonStyle} onClick={() => { logoutUser(); setUser(null); }}>Logout</button></div>
       </div>
 
       <div className="stats-grid">
@@ -327,10 +432,26 @@ export default function AdminDashboard() {
         <StatCard label="Auto Escalated" value={analytics.auto_escalated_cases} />
       </div>
 
+      <div className="panel ncrp-intake-toolbar" style={{ marginTop: 22 }}>
+        <div className="panel-header"><h2>Cyber Patrolling NCRP Intake</h2></div>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <input
+            type="file"
+            accept=".csv,.xlsx"
+            onChange={(e) => setIntakeFile(e.target.files?.[0] || null)}
+            style={{ color: '#cbd5e1' }}
+          />
+          <button onClick={handleNcrpIntake} disabled={!intakeFile || intakeUploading} style={buttonStyle}>
+            {intakeUploading ? 'Importing...' : 'Import CSV/XLSX'}
+          </button>
+        </div>
+        {intakeResult ? <div style={{ color: '#cbd5e1', marginTop: 10, fontSize: 13 }}>{intakeResult}</div> : null}
+      </div>
+
       <div className="panel" style={{ marginTop: 22 }}>
         <div className="panel-header"><h2>Complaint Queue</h2><div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}><input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search Complaint ID, User, Threat..." style={{ ...inputStyle, minWidth: 260 }} /><select value={riskFilter} onChange={(e) => setRiskFilter(e.target.value)} style={inputStyle}><option>All</option><option>Critical</option><option>High</option><option>Medium</option><option>Low</option></select><select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={inputStyle}><option>All</option>{statusOptions.map((s) => <option key={s}>{s}</option>)}</select></div></div>
         <div className="table-wrap"><table className="complaints-table"><thead><tr><th>ID</th><th>User</th><th>Threat</th><th>Risk</th><th>Channel</th><th>Linked</th><th>Evidence</th><th>Status</th><th>Date</th><th>Detail</th></tr></thead><tbody>{filteredComplaints.length === 0 ? (<tr><td colSpan={10} style={{ textAlign: 'center', color: '#94a3b8', padding: '24px' }}>No complaints found</td></tr>) : pagedComplaints.map((item) => (<>
-          <tr key={item.id}><td>{item.id}</td><td>{item.user_name}<div style={{ color: '#94a3b8', fontSize: 12 }}>{item.category}</div></td><td>{item.threat_type}</td><td><span className={getRiskBadgeClass(item.risk_level)}>{item.risk_level} · {item.risk_score}</span></td><td>{item.attack_channel || 'Unknown'}</td><td>{item.linked_case_count || 0}</td><td>{item.evidence_name ? <button onClick={() => openEvidence(item.id)} className="text-link" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>Open</button> : '-'}</td><td><select value={item.status} onChange={(e) => handleStatusChange(item.id, e.target.value)} style={inputStyle}>{statusOptions.map((status) => <option key={status}>{status}</option>)}</select></td><td>{item.created_at}</td>
+          <tr key={item.id}><td>{item.id}</td><td>{item.user_name}<div className="table-subtext" style={{ color: '#94a3b8', fontSize: 12 }}>{item.category}</div></td><td>{item.threat_type}</td><td><span className={getRiskBadgeClass(item.risk_level)}>{item.risk_level} · {item.risk_score}</span></td><td>{item.attack_channel || 'Unknown'}</td><td>{item.linked_case_count || 0}</td><td>{item.evidence_name ? <button onClick={() => openEvidence(item.id)} className="text-link" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>Open</button> : '-'}</td><td><select className={`status-select status-${item.status.toLowerCase().replace(/\s+/g, '-')}`} value={item.status} onChange={(e) => handleStatusChange(item.id, e.target.value)} style={inputStyle}>{statusOptions.map((status) => <option key={status}>{status}</option>)}</select></td><td>{item.created_at}</td>
           <td><button onClick={() => setExpandedId(expandedId === item.id ? null : item.id)} style={{ background: 'none', border: '1px solid #334155', borderRadius: 6, color: '#94a3b8', cursor: 'pointer', padding: '4px 8px', fontSize: 12 }}>{expandedId === item.id ? '▲' : '▼'}</button></td></tr>
           {expandedId === item.id ? (
             <tr key={`${item.id}-detail`}><td colSpan={10} style={{ padding: '0 8px 12px' }}>

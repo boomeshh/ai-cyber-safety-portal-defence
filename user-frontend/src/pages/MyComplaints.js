@@ -155,7 +155,7 @@ function MyComplaints() {
               return (
                 <div className="complaint-card" key={item.id}>
                   <div className="complaint-top">
-                    <h3>{item.id}</h3>
+                    <h3 className="numeric-nowrap">{item.id}</h3>
                     <span className={`risk-badge ${getRiskBadgeClass(item.risk_level)}`}>{item.risk_level}</span>
                   </div>
 
@@ -166,11 +166,11 @@ function MyComplaints() {
                   <p><strong>Category:</strong> {item.category}</p>
                   <p><strong>Threat Type:</strong> {item.threat_type}</p>
                   <p><strong>Risk Score:</strong> {item.risk_score}</p>
-                  <p><strong>AI Confidence:</strong> {item.ai_confidence || 0}%</p>
-                  <p><strong>Status:</strong> {item.status}</p>
+                  <p><strong>AI Confidence:</strong> <span className="numeric-nowrap">{item.ai_confidence || 0}%</span></p>
+                  <p><strong>Status:</strong> <span className={`status-pill status-${String(item.status || 'open').toLowerCase().replace(/\s+/g, '-')}`}>{item.status}</span></p>
                   <p><strong>Channel:</strong> {item.attack_channel || "Unknown"}</p>
                   <p><strong>Linked Cases:</strong> {item.linked_case_count || 0}</p>
-                  <p><strong>Date:</strong> {item.created_at}</p>
+                  <p><strong>Date:</strong> <span className="numeric-nowrap">{item.created_at}</span></p>
 
                   <div className="complaint-section">
                     <strong>Detected Indicators</strong>

@@ -613,3 +613,171 @@ body {
     padding-right: max(12px, env(safe-area-inset-right));
   }
 }
+
+/* Light-mode Cyber Intelligence Portal */
+:root {
+  --bg-deep: #F4F6F9;
+  --bg-base: #F4F6F9;
+  --bg-surface: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-input: #FFFFFF;
+  --border: #DCE3EC;
+  --border-hover: #93B4EA;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --accent: #1D4ED8;
+  --accent-dark: #1E40AF;
+  --accent-glow: rgba(29, 78, 216, 0.12);
+  --cyan: #1D4ED8;
+  --cyan-glow: rgba(29, 78, 216, 0.1);
+  --shadow-card: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+body {
+  background: #F4F6F9;
+  color: #0F172A;
+}
+
+::-webkit-scrollbar-track { background: #EEF2F7; }
+::-webkit-scrollbar-thumb { background: #CBD5E1; }
+
+.page,
+.dashboard-page {
+  background: #F4F6F9;
+  color: #0F172A;
+}
+
+.card,
+.dashboard-box,
+.action-card,
+.complaint-card {
+  background: #FFFFFF;
+  border: 1px solid #DCE3EC;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+  backdrop-filter: none;
+}
+
+.card::before { display: none; }
+.brand h1,
+.dashboard-box h1 {
+  background: none;
+  color: #0F172A;
+  -webkit-text-fill-color: currentColor;
+}
+.brand-icon {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+}
+.form-title { color: #0F172A; }
+
+.form input,
+.form select,
+.form textarea {
+  background: #FFFFFF;
+  color: #0F172A;
+  border-color: #DCE3EC;
+}
+.form input::placeholder,
+.form textarea::placeholder { color: #64748B; }
+.form select option { background: #FFFFFF; color: #0F172A; }
+
+.btn {
+  background: #1D4ED8;
+  color: #FFFFFF;
+  box-shadow: none;
+}
+.btn:hover:not(:disabled) {
+  background: #1E40AF;
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.18);
+}
+.logout-btn { background: #475569; }
+.link-btn { color: #1D4ED8; }
+.link-btn:hover { color: #1E40AF; }
+
+.dashboard-box > p,
+.complaint-card p,
+.complaint-section p { color: #475569; }
+.action-card h3,
+.complaint-card p strong { color: #0F172A; }
+.action-card p { color: #64748B; }
+.action-card:hover {
+  border-color: #93B4EA;
+  box-shadow: 0 5px 16px rgba(29, 78, 216, 0.08);
+}
+.complaint-section {
+  background: #F8FAFC;
+  border-color: #DCE3EC;
+}
+.complaint-section > strong,
+.evidence-header strong { color: #475569; }
+.complaint-top h3,
+.ioc-value { color: #1D4ED8; }
+
+.risk-badge {
+  color: #334155;
+  background: #F1F5F9;
+  box-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+.badge-critical { background: #FEE2E2; color: #991B1B; }
+.badge-high { background: #FFEDD5; color: #9A3412; }
+.badge-medium { background: #FEF3C7; color: #92400E; }
+.badge-low { background: #DCFCE7; color: #166534; }
+
+.campaign-alert {
+  background: #FFFBEB;
+  border-color: #FDE68A;
+  color: #92400E;
+}
+.alert-banner.error { background: #FEF2F2; border-color: #FECACA; color: #991B1B; }
+.alert-banner.success { background: #F0FDF4; border-color: #BBF7D0; color: #166534; }
+.alert-banner.warning { background: #FFFBEB; border-color: #FDE68A; color: #92400E; }
+.alert-banner.info { background: #EFF6FF; border-color: #BFDBFE; color: #1E40AF; }
+.status-dot.online { background: #15803D; }
+.status-dot.warning { background: #B45309; }
+.status-dot.danger { background: #B91C1C; }
+.spinner { border-color: #BFDBFE; border-top-color: #1D4ED8; }
+
+.empty-box {
+  background: #FFFFFF;
+  border-color: #CBD5E1;
+}
+.empty-box h3 { color: #0F172A; }
+.empty-box p { color: #64748B; }
+.evidence-image,
+.evidence-frame,
+.evidence-media { background: #F8FAFC; border-color: #DCE3EC; }
+
+table th,
+table td {
+  color: #475569;
+  border-color: #DCE3EC;
+  font-variant-numeric: tabular-nums;
+}
+table th { color: #334155; }
+td:first-child,
+td:last-child,
+.complaint-top h3 { white-space: nowrap; }
+.numeric-nowrap { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 8px;
+  background: #F1F5F9;
+  color: #334155;
+  font-size: .75rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.status-open { background: #EFF6FF; color: #1E40AF; }
+.status-under-review { background: #FFFBEB; color: #92400E; }
+.status-escalated { background: #FEF2F2; color: #991B1B; }
+.status-action-initiated { background: #F5F3FF; color: #5B21B6; }
+.status-resolved { background: #F0FDF4; color: #166534; }
+.status-archived { background: #F1F5F9; color: #475569; }
+
+@media (max-width: 480px) {
+  .complaint-top h3 { white-space: normal; overflow-wrap: anywhere; }
+}

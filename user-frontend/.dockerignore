@@ -2,5 +2,16 @@ node_modules/
 build/
 dist/
 .git/
+.env
+.env.*
+!.env.example
 .env.local
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.xlsx
+uploads/
+__pycache__/
+.pytest_cache/
 npm-debug.log
