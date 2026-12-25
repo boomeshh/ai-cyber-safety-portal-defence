@@ -1,9 +1,9 @@
 from fastapi import FastAPI, UploadFile, File, Form, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel, EmailStr, Field
-from datetime import datetime, timedelta, timezone
-from typing import Literal, Optional
+from pydantic import BaseModel, EmailStr
+from datetime import datetime, timedelta
+from typing import Optional
 import pandas as pd
 import sqlite3
 import os
@@ -14,10 +14,6 @@ import json
 import re
 import csv
 import io
-import logging
-import threading
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 from html import escape
 
 # Load .env file if present (optional — does not crash if missing)
@@ -196,124 +192,6 @@ def require_roles(authorization: Optional[str], allowed_roles: list[str]) -> dic
     if user["role"] not in allowed_roles:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     return user
-
-
-_tamil_assistant_logger = logging.getLogger("tamil_assistant")
-_tamil_assistant_quota_lock = threading.Lock()
-_tamil_assistant_quota_day = ""
-_tamil_assistant_quota_count = 0
-
-_TAMIL_ASSISTANT_GUIDANCE = {
-    "general": (
-        "RAKSHAK-AI portal-இல் Submit Complaint திறந்து, incident வகை மற்றும் சுருக்கமான விவரத்தைச் சேர்க்கவும். "
-        "OTP, password, அல்லது bank விவரங்களை யாருடனும் பகிர வேண்டாம். / "
-        "Open Submit Complaint in the portal and add the incident type and a brief summary. Never share OTPs, passwords, or bank details."
-    ),
-    "reporting": (
-        "Submit Complaint-இல் சம்பவ நேரம், நடந்தது என்ன, தொடர்புடைய channel ஆகியவற்றை மட்டும் தெளிவாக எழுதுங்கள். "
-        "ஆதாரத்தின் அசல் நகலை பாதுகாப்பாக வைத்திருங்கள்; OTP/password சேர்க்க வேண்டாம். / "
-        "In Submit Complaint, describe when it happened, what occurred, and the channel. Preserve original evidence securely; omit OTPs and passwords."
-    ),
-    "evidence": (
-        "அசல் screenshot/message-ஐ மாற்றாமல் பாதுகாப்பாக வைத்திருந்து, portal கேட்கும் ஆதாரத்தை மட்டும் பதிவேற்றவும். "
-        "தனிப்பட்ட அல்லது account தகவல்களை பொதுவாகப் பகிர வேண்டாம். / "
-        "Keep the original screenshot/message unchanged and upload only evidence requested by the portal. Do not share personal or account information publicly."
-    ),
-    "ioc": (
-        "IOC என்பது விசாரணைக்கு உதவும் indicator மட்டுமே; அது தனியாக தீங்கிழைப்பை நிரூபிக்காது. "
-        "மூலம், நேரம், மற்றும் தொடர்புடைய ஆதாரத்தைச் சரிபார்த்து, அங்கீகரிக்கப்பட்ட analyst-க்கு escalate செய்யவும். / "
-        "An IOC is an investigation indicator, not proof of malicious activity. Verify its source, time, and supporting evidence, then escalate to an authorized analyst."
-    ),
-    "draft": (
-        "Draft என்பது மதிப்பாய்வுக்கான தொடக்க ஆவணம் மட்டுமே. உண்மைகள், ஆதாரம், மற்றும் சட்ட அடிப்படையை அங்கீகரிக்கப்பட்ட reviewer சரிபார்க்க வேண்டும். "
-        "இது இறுதி முடிவு அல்லது சட்ட ஆலோசனை அல்ல. / "
-        "A draft is only a starting point for review. An authorized reviewer must verify facts, evidence, and legal basis. It is not a final decision or legal advice."
-    ),
-}
-
-
-def _tamil_assistant_topic(mode: str, query: str) -> str:
-    if mode in {"ioc", "draft"}:
-        return mode
-    lowered = query.lower()
-    if any(term in lowered for term in ("evidence", "screenshot", "ஆதாரம்", "படம்")):
-        return "evidence"
-    if any(term in lowered for term in ("report", "complaint", "புகார்", "சம்பவம்")):
-        return "reporting"
-    return "general"
-
-
-def _reserve_tamil_assistant_quota() -> bool:
-    global _tamil_assistant_quota_count, _tamil_assistant_quota_day
-    try:
-        daily_limit = int(os.getenv("TAMIL_ASSISTANT_DAILY_QUOTA", "100"))
-    except ValueError:
-        return False
-    if daily_limit < 1 or daily_limit > 100000:
-        return False
-
-    current_day = datetime.now(timezone.utc).date().isoformat()
-    with _tamil_assistant_quota_lock:
-        if _tamil_assistant_quota_day != current_day:
-            _tamil_assistant_quota_day = current_day
-            _tamil_assistant_quota_count = 0
-        if _tamil_assistant_quota_count >= daily_limit:
-            return False
-        _tamil_assistant_quota_count += 1
-        return True
-
-
-def _request_tamil_assistant_guidance(role: str, mode: str, topic: str, tamil_query: bool) -> Optional[str]:
-    api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
-    if not api_key or not _reserve_tamil_assistant_quota():
-        return None
-
-    audience = "public user" if role == "user" else "authorized Admin/CERT analyst"
-    language = "Tamil and English" if tamil_query else "simple Tamil-English (Tanglish-friendly) and English"
-    topic_label = {
-        "general": "portal FAQ",
-        "reporting": "safe incident reporting",
-        "evidence": "safe evidence handling",
-        "ioc": "read-only IOC interpretation",
-        "draft": "read-only explanation of a non-final draft",
-    }[topic]
-    prompt = (
-        "Give concise, general cyber-safety guidance in "
-        f"{language} for a {audience}. Topic: {topic_label}. "
-        f"Requested assistant mode: {mode}. Do not ask for or invent names, identifiers, "
-        "case details, contact information, or secrets. Do not make decisions or take actions. "
-        "For IOC/draft topics, state that human review is required and the advice is non-final."
-    )
-    request = Request(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
-        data=json.dumps({
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"maxOutputTokens": 300, "temperature": 0.2},
-        }).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-        method="POST",
-    )
-    try:
-        with urlopen(request, timeout=5) as response:
-            provider_data = json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        _tamil_assistant_logger.warning("Gemini request unavailable (HTTP %s).", exc.code)
-        return None
-    except (URLError, TimeoutError, OSError):
-        _tamil_assistant_logger.warning("Gemini request unavailable due to a network error.")
-        return None
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        _tamil_assistant_logger.warning("Gemini returned an unreadable response.")
-        return None
-
-    try:
-        generated = provider_data["candidates"][0]["content"]["parts"][0]["text"]
-    except (KeyError, IndexError, TypeError):
-        _tamil_assistant_logger.warning("Gemini response did not contain guidance text.")
-        return None
-    if not isinstance(generated, str) or not generated.strip():
-        return None
-    return sanitize_text(generated, max_length=2000)
 
 
 def write_audit(
@@ -1177,38 +1055,6 @@ def root():
 def health_check():
     """Public health check — no auth, no DB, no ML. Safe for uptime monitors."""
     return {"status": "ok", "service": "rakshak-ai-backend"}
-
-
-class TamilAssistantRequest(BaseModel):
-    query: str = Field(min_length=1, max_length=1000)
-    mode: Literal["faq", "ioc", "draft"] = "faq"
-
-
-@app.post("/tamil-assistant")
-def tamil_assistant(
-    payload: TamilAssistantRequest,
-    authorization: Optional[str] = Header(default=None),
-):
-    """Provide read-only topic guidance without forwarding query text to the AI provider."""
-    if os.getenv("ENABLE_TAMIL_ASSISTANT", "0").strip().lower() not in {"1", "true", "yes", "on"}:
-        raise HTTPException(status_code=404, detail="Tamil Assistant is disabled")
-
-    actor = require_roles(authorization, ["user"])
-    if payload.mode != "faq":
-        raise HTTPException(status_code=403, detail="Users may only request FAQ guidance")
-
-    query = sanitize_text(payload.query, max_length=1000).strip()
-    if not query:
-        raise HTTPException(status_code=400, detail="Query must contain readable text")
-
-    topic = _tamil_assistant_topic(payload.mode, query)
-    tamil_query = any("\u0b80" <= character <= "\u0bff" for character in query)
-    generated = _request_tamil_assistant_guidance(actor["role"], payload.mode, topic, tamil_query)
-    return {
-        "reply": generated or _TAMIL_ASSISTANT_GUIDANCE[topic],
-        "source": "gemini" if generated else "fallback",
-        "advisory_only": False,
-    }
 
 
 @app.post("/cyber-patrolling/intake")

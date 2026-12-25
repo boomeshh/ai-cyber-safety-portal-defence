@@ -422,6 +422,7 @@ export default function AdminDashboard() {
         <div><h1 style={{ marginBottom: 6 }}>Admin Triage Dashboard</h1><p className="dashboard-subtitle" style={{ color: '#94a3b8' }}>Role-based review, case operations, user registry, audit visibility, and campaign intelligence.</p></div>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}><div className="current-user-label" style={{ color: '#cbd5e1', fontSize: 14 }}>{user.full_name} · {user.role}</div><button style={buttonStyle} onClick={() => { logoutUser(); setUser(null); }}>Logout</button></div>
       </div>
+
       <div className="stats-grid">
         <StatCard label="Total Cases" value={analytics.total} />
         <StatCard label="Critical" value={analytics.critical} tone="critical" />

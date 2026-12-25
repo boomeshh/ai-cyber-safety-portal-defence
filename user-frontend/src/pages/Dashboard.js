@@ -1,6 +1,5 @@
 import { useNavigate } from "react-router-dom";
 import { getStoredUser, logoutUser } from "../utils/auth";
-import TamilAssistant from "../components/TamilAssistant";
 
 function Dashboard() {
   const navigate = useNavigate();
@@ -99,7 +98,6 @@ function Dashboard() {
           </span>
         </div>
       </div>
-      <TamilAssistant />
     </div>
   );
 }
