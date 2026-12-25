@@ -6,7 +6,10 @@ running all test files together doesn't cause 429 failures from
 accumulated login/register calls across modules.
 """
 
+import os
 import pytest
+
+os.environ["ENABLE_TAMIL_ASSISTANT"] = "0"
 
 TEST_ADMIN_EMAIL = "test-admin@invalid.example"
 TEST_ADMIN_PASSWORD = "test-admin-password-only"

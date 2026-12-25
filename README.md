@@ -27,7 +27,7 @@ graph TD
     ML[Hybrid ML risk scoring engine<br/>Rules + TF-IDF + classifier<br/>IOC extraction and campaign signals]
     DB[(Persistent storage<br/>SQLite-only)]
     EV[(Evidence volume)]
-    CI[GitHub Actions CI/CD gatekeeper<br/>271 Pytest tests<br/>Matrix frontend builds<br/>Docker Buildx verification]
+    CI[GitHub Actions CI/CD gatekeeper<br/>276 Pytest tests<br/>Matrix frontend builds<br/>Docker Buildx verification]
 
     U --> N
     A --> N
@@ -136,6 +136,12 @@ npm start
 
 Configure frontend API and Firebase values using the environment variables documented by each portal. Never commit credentials; use `.env.example` as the template.
 
+### Tamil Assistant configuration
+
+The read-only `/tamil-assistant` endpoint is disabled unless `ENABLE_TAMIL_ASSISTANT=1` is set. When enabled, it requires an authenticated user-role session and provides FAQ/reporting guidance only; Admin/CERT roles and IOC/draft modes are denied. Set `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) to enable Gemini responses and optionally set `TAMIL_ASSISTANT_DAILY_QUOTA` (default `100` requests per process-local day).
+
+The assistant never forwards the entered query, IOC values, case details, or personal information to Google AI; it sends only a fixed prompt for the selected topic. When the key is absent, the local quota is exhausted, or Google AI returns a rate-limit, network, or unusable response, deterministic bilingual guidance is returned instead. The daily quota is in-memory and applies per backend process.
+
 ## Testing and CI
 
 Run the backend suite locally:
@@ -144,7 +150,7 @@ Run the backend suite locally:
 py -m pytest backend/tests/ -q
 ```
 
-The CI gatekeeper runs the 259-test backend suite, builds all three frontends through a Node matrix, and verifies container builds with Docker Buildx. Pull requests targeting `main` must pass all required jobs.
+The CI gatekeeper runs the 276-test backend suite, builds all three frontends through a Node matrix, and verifies container builds with Docker Buildx. Pull requests targeting `main` must pass all required jobs.
 
 ## Technology stack
 
@@ -169,6 +175,7 @@ The CI gatekeeper runs the 259-test backend suite, builds all three frontends th
 | GET | `/admin/overview` | Admin dashboard data |
 | GET | `/public/awareness` | Public anonymized statistics |
 | GET | `/admin/complaints/{id}/report` | Generate an incident report |
+| POST | `/tamil-assistant` | Authenticated, read-only Tamil/English/Tanglish guidance (feature-flagged) |
 | POST | `/cyber-patrolling/intake` | Admin/CERT CSV or XLSX NCRP IOC intake |
 | GET | `/cyber-patrolling/iocs` | List normalized IOC correlation records |
 | POST | `/cyber-patrolling/iocs/{ioc_id}/status` | Update an IOC status and audit the change |
